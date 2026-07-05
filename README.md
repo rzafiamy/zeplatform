@@ -115,7 +115,7 @@ for GPU access during CUDA builds.
 |----------|---------|---------|
 | `ZP_OS` | `linux` | Target OS. Only `linux` is supported today; enforced by `zp_require_linux_host` in [tools/lib.sh](tools/lib.sh). |
 | `ZP_DISTRO` | auto-detected from `/etc/os-release` | Distro subfolder under `bin/linux/`, keeps ubuntu22/24 artifacts separate. |
-| `ZP_BACKEND` | tool-specific (`cuda` for llama/parakeet, `cpu` for kokoro) | Backend subfolder under `bin/linux/<distro>/`. |
+| `ZP_BACKEND` | tool-specific (`cuda` for llama/parakeet, `cpu` for kokoro) | Backend that is **compiled** (cmake flags) and the subfolder under `bin/linux/<distro>/`. llama/parakeet accept `cpu` or `cuda`; kokoro is CPU-only. |
 | `ZP_CUDA_ARCHS` | unset (upstream default: all common archs) | Restrict CUDA architectures, e.g. `86` or `80;86;89`. The single biggest CUDA compile-time reducer when you only target known GPUs. |
 
 ## Build speed

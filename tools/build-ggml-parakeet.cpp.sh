@@ -11,7 +11,12 @@ source "${SCRIPT_DIR}/lib.sh"
 
 zp_require_linux_host
 ZP_OS="linux"
+# Backend drives BOTH the cmake flags and the bin/<...>/<backend>/ label.
 ZP_BACKEND="${ZP_BACKEND:-cuda}"
+case "$ZP_BACKEND" in
+    cpu|cuda) ;;
+    *) echo "❌ parakeet.cpp: unsupported ZP_BACKEND '${ZP_BACKEND}' (cpu|cuda)." >&2; exit 1 ;;
+esac
 
 BRANCH_OR_TAG="${1:-master}"
 UPSTREAM_URL="https://github.com/rzafiamy/parakeet.cpp.git"
@@ -41,16 +46,20 @@ zp_clone "$UPSTREAM_URL" "$BRANCH_OR_TAG" "$REPO_DIR" --recursive
 cd "$REPO_DIR"
 
 # --- Build ---
-echo "⚙️ Configuring build..."
+echo "⚙️ Configuring build (backend: ${ZP_BACKEND})..."
 zp_enable_ccache
 CMAKE_EXTRA=()
-[[ -n "$ZP_CUDA_ARCHS" ]] && CMAKE_EXTRA+=(-DCMAKE_CUDA_ARCHITECTURES="${ZP_CUDA_ARCHS}")
+if [[ "$ZP_BACKEND" == "cuda" ]]; then
+    CMAKE_EXTRA+=(-DPARAKEET_GGML_CUDA=ON)
+    [[ -n "$ZP_CUDA_ARCHS" ]] && CMAKE_EXTRA+=(-DCMAKE_CUDA_ARCHITECTURES="${ZP_CUDA_ARCHS}")
+else
+    CMAKE_EXTRA+=(-DPARAKEET_GGML_CUDA=OFF)
+fi
 # parakeet links ggml as shared libs (libggml*.so). We install those into ./bin
 # next to the binaries, so bake an $ORIGIN RPATH: the loader then finds them in
 # the executable's own directory instead of the (deleted) temp build path.
 cmake -B build \
     -DCMAKE_BUILD_TYPE=Release \
-    -DPARAKEET_GGML_CUDA=ON \
     -DPARAKEET_BUILD_CLI=ON \
     -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
     -DCMAKE_INSTALL_RPATH='$ORIGIN' \

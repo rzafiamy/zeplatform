@@ -60,7 +60,8 @@ ${B}BUILD OPTIONS${R}
   -d, --distro <d>      Only this distro (${ALL_DISTROS[*]}). Repeatable.
   -r, --ref <ref>       Upstream branch/tag/commit to build (default: per-tool default).
   -a, --archs <list>    CUDA architectures, e.g. 86 or "80;86;89" (big speed-up).
-  -b, --backend <b>     Override backend label/build (cpu|cuda|vulkan).
+  -b, --backend <b>     Backend to compile: cpu or cuda (default: cuda for
+                        llama/parakeet, cpu for kokoro — kokoro is CPU-only).
   -n, --dry-run         Print the commands instead of running them.
 
 ${B}EXAMPLES${R}
@@ -68,6 +69,7 @@ ${B}EXAMPLES${R}
   zepl build llama                  ${D}# llama on all distros${R}
   zepl build llama -d ubuntu22.04   ${D}# one tool, one distro${R}
   zepl build llama -r b9873 -a 86   ${D}# pinned ref, RTX 30xx only${R}
+  zepl build llama -b cpu           ${D}# pure CPU build (no CUDA deps)${R}
   zepl build all -d ubuntu24.04     ${D}# all tools on one distro${R}
   zepl package && zepl list         ${D}# tarballs + overview${R}
 EOF
@@ -94,10 +96,27 @@ cmd_build() {
     [[ ${#tools[@]} -eq 0 ]]   && tools=("${ALL_TOOLS[@]}")
     [[ ${#distros[@]} -eq 0 ]] && distros=("${ALL_DISTROS[@]}")
 
+    # Normalize/validate backend. "gpu" is a friendly alias for cuda.
+    case "$backend" in
+        gpu) backend=cuda ;;
+        ""|cpu|cuda) ;;
+        *) die "Unknown backend: $backend (expected: cpu, cuda — or gpu as alias for cuda)" ;;
+    esac
+
     local t d
     for t in "${tools[@]}"; do
         [[ " ${ALL_TOOLS[*]} " == *" $t "* ]] || die "Unknown tool: $t (expected: ${ALL_TOOLS[*]})"
     done
+
+    # kokoro is CPU-only: on a forced cuda run, skip it instead of aborting
+    # the whole matrix when it comes up.
+    if [[ "$backend" == "cuda" && " ${tools[*]} " == *" kokoro "* ]]; then
+        warn "kokoro is CPU-only — skipping it for this cuda run (build it separately: zepl build kokoro)."
+        local kept=()
+        for t in "${tools[@]}"; do [[ "$t" != "kokoro" ]] && kept+=("$t"); done
+        tools=("${kept[@]}")
+        [[ ${#tools[@]} -eq 0 ]] && die "Nothing left to build."
+    fi
     for d in "${distros[@]}"; do
         [[ " ${ALL_DISTROS[*]} " == *" $d "* ]] || die "Unknown distro: $d (expected: ${ALL_DISTROS[*]})"
     done
@@ -165,10 +184,22 @@ cmd_shell() {
     "${DOCKER[@]}" compose run --rm --entrypoint bash "linux-build-${d}"
 }
 
+# Container builds write to the bind mount as root, so a plain rm can hit
+# "Permission denied". Fall back to deleting through a build container, which
+# owns those files.
+rm_artifacts() {
+    local dir="$1"
+    [[ -e "$dir" ]] || return 0
+    if ! run rm -rf "$dir" 2>/dev/null; then
+        warn "${dir}/ has root-owned files (written by the build containers); removing via container..."
+        run "${DOCKER[@]}" compose run --rm --entrypoint bash "linux-build-${ALL_DISTROS[0]}" -c "rm -rf /work/${dir}"
+    fi
+}
+
 cmd_clean() {
     case "${1:-}" in
-        bin)     run rm -rf bin;              ok "Removed bin/ (raw artifacts)." ;;
-        release) run rm -rf release;          ok "Removed release/ (tarballs + SHA256SUMS)." ;;
+        bin)     rm_artifacts bin;            ok "Removed bin/ (raw artifacts)." ;;
+        release) rm_artifacts release;        ok "Removed release/ (tarballs + SHA256SUMS)." ;;
         cache)   run "${DOCKER[@]}" volume rm zeplatform_ccache; ok "Removed ccache volume (next build starts cold)." ;;
         *)       die "Usage: zepl clean <bin|release|cache>" ;;
     esac

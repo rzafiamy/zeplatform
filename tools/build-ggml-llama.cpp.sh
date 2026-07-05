@@ -11,7 +11,12 @@ source "${SCRIPT_DIR}/lib.sh"
 
 zp_require_linux_host
 ZP_OS="linux"
+# Backend drives BOTH the cmake flags and the bin/<...>/<backend>/ label.
 ZP_BACKEND="${ZP_BACKEND:-cuda}"
+case "$ZP_BACKEND" in
+    cpu|cuda) ;;
+    *) echo "❌ llama.cpp: unsupported ZP_BACKEND '${ZP_BACKEND}' (cpu|cuda)." >&2; exit 1 ;;
+esac
 
 BRANCH_OR_TAG="${1:-master}"
 UPSTREAM_URL="https://github.com/ggml-org/llama.cpp"
@@ -28,23 +33,32 @@ zp_ensure_cmake_min "3.18"
 WORKDIR=$(pwd)
 BIN_DIR="$(zp_bin_dir "$WORKDIR")"
 
-# --- Locate CUDA toolkit ---
-# sudo sanitizes PATH (secure_path), so nvcc on /usr/local/cuda/bin is usually
-# not visible even when CUDA is installed. Find it explicitly and tell CMake.
-CUDA_ROOT="${CUDA_HOME:-/usr/local/cuda}"
-NVCC="$(command -v nvcc || true)"
-if [[ -z "${NVCC}" ]]; then
-  for c in "${CUDA_ROOT}/bin/nvcc" /usr/local/cuda-*/bin/nvcc; do
-    [[ -x "$c" ]] && NVCC="$c" && break
-  done
+# --- Backend cmake flags ---
+BACKEND_FLAGS=()
+if [[ "$ZP_BACKEND" == "cuda" ]]; then
+  # Locate the CUDA toolkit. sudo sanitizes PATH (secure_path), so nvcc on
+  # /usr/local/cuda/bin is usually not visible even when CUDA is installed.
+  # Find it explicitly and tell CMake.
+  CUDA_ROOT="${CUDA_HOME:-/usr/local/cuda}"
+  NVCC="$(command -v nvcc || true)"
+  if [[ -z "${NVCC}" ]]; then
+    for c in "${CUDA_ROOT}/bin/nvcc" /usr/local/cuda-*/bin/nvcc; do
+      [[ -x "$c" ]] && NVCC="$c" && break
+    done
+  fi
+  if [[ -z "${NVCC}" ]]; then
+    echo "❌ nvcc not found. Install the CUDA Toolkit or set CUDA_HOME," >&2
+    echo "   or build the CPU backend instead: ZP_BACKEND=cpu (zepl build llama -b cpu)." >&2
+    exit 1
+  fi
+  CUDA_ROOT="$(dirname "$(dirname "$NVCC")")"
+  export PATH="${CUDA_ROOT}/bin:${PATH}"
+  echo "🔧 Using nvcc: ${NVCC} (CUDA root: ${CUDA_ROOT})"
+  BACKEND_FLAGS+=(-DGGML_CUDA=ON -DCMAKE_CUDA_COMPILER="${NVCC}")
+  [[ -n "$ZP_CUDA_ARCHS" ]] && BACKEND_FLAGS+=(-DCMAKE_CUDA_ARCHITECTURES="${ZP_CUDA_ARCHS}")
+else
+  BACKEND_FLAGS+=(-DGGML_CUDA=OFF)
 fi
-if [[ -z "${NVCC}" ]]; then
-  echo "❌ nvcc not found. Install the CUDA Toolkit or set CUDA_HOME." >&2
-  exit 1
-fi
-CUDA_ROOT="$(dirname "$(dirname "$NVCC")")"
-export PATH="${CUDA_ROOT}/bin:${PATH}"
-echo "🔧 Using nvcc: ${NVCC} (CUDA root: ${CUDA_ROOT})"
 
 # Build in a throwaway temp dir so the repo stays clean
 BUILD_ROOT=$(mktemp -d)
@@ -58,12 +72,9 @@ zp_clone "$UPSTREAM_URL" "$BRANCH_OR_TAG" "$REPO_DIR"
 cd "$REPO_DIR"
 
 # --- Build ---
-echo "⚙️ Configuring build..."
+echo "⚙️ Configuring build (backend: ${ZP_BACKEND})..."
 zp_enable_ccache
-CMAKE_EXTRA=()
-[[ -n "$ZP_CUDA_ARCHS" ]] && CMAKE_EXTRA+=(-DCMAKE_CUDA_ARCHITECTURES="${ZP_CUDA_ARCHS}")
-cmake -B build -DGGML_CUDA=ON -DBUILD_SHARED_LIBS=OFF \
-  -DCMAKE_CUDA_COMPILER="${NVCC}" "${CMAKE_EXTRA[@]}"
+cmake -B build -DBUILD_SHARED_LIBS=OFF "${BACKEND_FLAGS[@]}"
 
 echo "🚀 Compiling..."
 cmake --build build --config Release -j "$(nproc)"

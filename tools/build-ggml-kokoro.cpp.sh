@@ -16,6 +16,10 @@ source "${SCRIPT_DIR}/lib.sh"
 zp_require_linux_host
 ZP_OS="linux"
 ZP_BACKEND="${ZP_BACKEND:-cpu}"
+if [[ "$ZP_BACKEND" != "cpu" ]]; then
+    echo "❌ kokoro.cpp is CPU-only (statically linked ONNX Runtime); ZP_BACKEND='${ZP_BACKEND}' is not supported." >&2
+    exit 1
+fi
 
 BRANCH_OR_TAG="${1:-v0.1.0}"
 UPSTREAM_URL="https://github.com/rzafiamy/kokoro.cpp"
