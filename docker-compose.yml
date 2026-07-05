@@ -1,0 +1,45 @@
+x-build-common: &build-common
+  volumes:
+    - .:/work
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [gpu]
+  command: ["all"]
+
+services:
+  linux-build-ubuntu20.04:
+    <<: *build-common
+    build:
+      context: .
+      dockerfile: docker/linux.Dockerfile
+      args:
+        CUDA_TAG: 12.1.1-devel-ubuntu20.04
+
+  linux-build-ubuntu22.04:
+    <<: *build-common
+    build:
+      context: .
+      dockerfile: docker/linux.Dockerfile
+      args:
+        CUDA_TAG: 12.4.1-devel-ubuntu22.04
+
+  linux-build-ubuntu24.04:
+    <<: *build-common
+    build:
+      context: .
+      dockerfile: docker/linux.Dockerfile
+      args:
+        CUDA_TAG: 12.9.2-devel-ubuntu24.04
+
+  # Backwards-compatible alias: builds the broadest-compatibility target.
+  linux-build:
+    <<: *build-common
+    build:
+      context: .
+      dockerfile: docker/linux.Dockerfile
+      args:
+        CUDA_TAG: ${CUDA_TAG:-12.1.1-devel-ubuntu20.04}
