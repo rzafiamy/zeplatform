@@ -1,6 +1,9 @@
 x-build-common: &build-common
   volumes:
     - .:/work
+    # Compiler cache shared across services and runs; ccache keys on compiler +
+    # flags, so ubuntu22.04/24.04 objects coexist without collisions.
+    - ccache:/ccache
   deploy:
     resources:
       reservations:
@@ -11,14 +14,6 @@ x-build-common: &build-common
   command: ["all"]
 
 services:
-  linux-build-ubuntu20.04:
-    <<: *build-common
-    build:
-      context: .
-      dockerfile: docker/linux.Dockerfile
-      args:
-        CUDA_TAG: 12.1.1-devel-ubuntu20.04
-
   linux-build-ubuntu22.04:
     <<: *build-common
     build:
@@ -42,4 +37,7 @@ services:
       context: .
       dockerfile: docker/linux.Dockerfile
       args:
-        CUDA_TAG: ${CUDA_TAG:-12.1.1-devel-ubuntu20.04}
+        CUDA_TAG: ${CUDA_TAG:-12.4.1-devel-ubuntu22.04}
+
+volumes:
+  ccache:

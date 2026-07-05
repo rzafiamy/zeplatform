@@ -1,17 +1,18 @@
 # Platform roadmap
 
 zeplatform currently builds **Linux** binaries only, produced from a Linux
-host (bare metal or the `linux-build-*` Docker services), across three Ubuntu
-bases (20.04 / 22.04 / 24.04) to cover a range of driver/glibc floors. The
-layout is designed so Windows and macOS targets can be added without
-restructuring:
+host (bare metal or the `linux-build-*` Docker services), across two Ubuntu
+bases (22.04 / 24.04) to cover a range of driver/glibc floors. Ubuntu 20.04 is
+not supported: its apt cmake (3.16) can't be bridged to the CMake >= 3.28
+that kokoro.cpp requires without diverging further from the other distros,
+so it was dropped from the matrix. The layout is designed so Windows and
+macOS targets can be added without restructuring:
 
 ```
 bin/<os>/<distro>/<backend>/
-  linux/ubuntu20.04/cuda/   llama-cli, llama-server, parakeet-cli, parakeet-server
-  linux/ubuntu22.04/cuda/   ...
+  linux/ubuntu22.04/cuda/   llama-cli, llama-server, parakeet-cli, parakeet-server
   linux/ubuntu24.04/cuda/   ...
-  linux/ubuntu20.04/cpu/    kokoro-cli, kokoro-server
+  linux/ubuntu22.04/cpu/    kokoro-cli, kokoro-server
   ...
 ```
 
@@ -19,8 +20,8 @@ bin/<os>/<distro>/<backend>/
 are the knobs every build script reads to decide where artifacts land —
 adding a platform means adding a branch there and a new `build-*` script
 variant, not rewriting existing ones. `ZP_DISTRO` is auto-detected from
-`/etc/os-release` inside each container, so the three distro builds never
-collide when run back-to-back.
+`/etc/os-release` inside each container, so the distro builds never collide
+when run back-to-back.
 
 ## What's next, and why it isn't done from this Linux host
 
@@ -56,18 +57,17 @@ the Docker base image tag:
   `... GLIBC_2.35 not found`, independent of CUDA entirely.
 
 `docker/linux.Dockerfile` takes this as a build arg so it can be tuned per
-deployment target instead of hardcoded. Three pinned combinations are wired
-up as separate compose services so you can build (or ship) all of them:
+deployment target instead of hardcoded. Two pinned combinations are wired
+up as separate compose services so you can build (or ship) either of them:
 
 | Service | Ubuntu | CUDA_TAG | glibc | Min. driver (approx.) |
 |---|---|---|---|---|
-| `linux-build-ubuntu20.04` | 20.04 | `12.1.1-devel-ubuntu20.04` | 2.31 | ≥ 530.x |
 | `linux-build-ubuntu22.04` | 22.04 | `12.4.1-devel-ubuntu22.04` | 2.35 | ≥ 550.x |
 | `linux-build-ubuntu24.04` | 24.04 | `12.9.2-devel-ubuntu24.04` | 2.39 | ≥ 575.x |
 
 ```bash
 # build + run all tools for one distro
-docker compose run --rm linux-build-ubuntu20.04 all
+docker compose run --rm linux-build-ubuntu22.04 all
 
 # build + run all tools for every distro in one pass
 ./build-matrix.sh
@@ -81,6 +81,6 @@ CUDA_TAG=12.4.1-devel-ubuntu22.04 docker compose build linux-build
 
 Rule of thumb: ship the **oldest** distro's binary that still supports the
 GPU features you need, to whatever target machine you don't control the
-driver on. Build all three when you don't know the target ahead of time —
+driver on. Build both when you don't know the target ahead of time —
 `build-matrix.sh` keeps their outputs separated under `bin/linux/<distro>/`
 so nothing overwrites anything else.

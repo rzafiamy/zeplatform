@@ -1,0 +1,7 @@
+# Raw build artifacts (per distro/backend). Not tracked: rebuildable, huge,
+# and change on every build. Ship binaries via ./package.sh instead, which
+# bundles them into versioned tarballs under release/ (tracked in git).
+bin/
+
+# Compiler cache when running bare-metal builds with CCACHE_DIR in the repo.
+.ccache/

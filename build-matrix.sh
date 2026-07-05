@@ -14,7 +14,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-ALL_DISTROS=(ubuntu20.04 ubuntu22.04 ubuntu24.04)
+ALL_DISTROS=(ubuntu22.04 ubuntu24.04)
 
 if [[ $# -ge 1 ]]; then
     DISTROS=("$1")
@@ -33,3 +33,7 @@ done
 
 echo "✅ Matrix build complete. Artifacts under bin/linux/<distro>/<backend>/:"
 find bin/linux -maxdepth 2 -mindepth 2 2>/dev/null | sort || true
+
+echo
+echo "🔎 Build provenance manifests:"
+find bin/linux -name 'build-info-*.json' 2>/dev/null | sort || true

@@ -13,13 +13,17 @@ zp_require_linux_host
 ZP_OS="linux"
 ZP_BACKEND="${ZP_BACKEND:-cuda}"
 
-BRANCH_OR_TAG="${1:-main}"
+BRANCH_OR_TAG="${1:-master}"
+UPSTREAM_URL="https://github.com/ggml-org/llama.cpp"
 
 echo "🐪 Building llama.cpp for branch/tag: ${BRANCH_OR_TAG}"
 
 # --- Setup & dependencies ---
-apt update -y
-apt install -y git cmake build-essential libcurl4-openssl-dev
+# libssl-dev: OpenSSL headers so cpp-httplib builds llama-server with HTTPS.
+zp_apt_install git cmake build-essential libcurl4-openssl-dev libssl-dev
+
+# llama.cpp's CUDA backend requires CMake >= 3.18.
+zp_ensure_cmake_min "3.18"
 
 WORKDIR=$(pwd)
 BIN_DIR="$(zp_bin_dir "$WORKDIR")"
@@ -47,20 +51,22 @@ BUILD_ROOT=$(mktemp -d)
 trap 'rm -rf "${BUILD_ROOT}"' EXIT
 REPO_DIR="${BUILD_ROOT}/llama.cpp"
 
-# --- Clone ---
+# --- Clone (shallow when the ref is a branch/tag) ---
 echo "📦 Cloning llama.cpp into temp dir..."
-git clone https://github.com/ggml-org/llama.cpp "$REPO_DIR"
+zp_clone "$UPSTREAM_URL" "$BRANCH_OR_TAG" "$REPO_DIR"
 
 cd "$REPO_DIR"
-git checkout "${BRANCH_OR_TAG}"
 
 # --- Build ---
 echo "⚙️ Configuring build..."
+zp_enable_ccache
+CMAKE_EXTRA=()
+[[ -n "$ZP_CUDA_ARCHS" ]] && CMAKE_EXTRA+=(-DCMAKE_CUDA_ARCHITECTURES="${ZP_CUDA_ARCHS}")
 cmake -B build -DGGML_CUDA=ON -DBUILD_SHARED_LIBS=OFF \
-  -DCMAKE_CUDA_COMPILER="${NVCC}"
+  -DCMAKE_CUDA_COMPILER="${NVCC}" "${CMAKE_EXTRA[@]}"
 
 echo "🚀 Compiling..."
-cmake --build build --config Release -j 16
+cmake --build build --config Release -j "$(nproc)"
 
 # --- Install into ./bin ---
 echo "📦 Copying binaries into ${BIN_DIR}..."
@@ -68,6 +74,9 @@ mkdir -p "$BIN_DIR"
 
 cp build/bin/llama-cli "$BIN_DIR/" || echo "⚠️ llama-cli not found!"
 cp build/bin/llama-server "$BIN_DIR/" || echo "⚠️ llama-server not found!"
+
+# --- Provenance ---
+zp_write_build_info "llama.cpp" "$UPSTREAM_URL" "$BRANCH_OR_TAG" "$REPO_DIR" "$BIN_DIR"
 
 # --- Summary ---
 echo "✅ Build complete! Binaries installed to:"

@@ -14,13 +14,17 @@ ZP_OS="linux"
 ZP_BACKEND="${ZP_BACKEND:-cuda}"
 
 BRANCH_OR_TAG="${1:-master}"
+UPSTREAM_URL="https://github.com/rzafiamy/parakeet.cpp.git"
 
 echo "🦜 Building parakeet.cpp for branch/tag: ${BRANCH_OR_TAG}"
 
 # --- Setup & dependencies ---
-apt update -y
 # patchelf: rewrite RPATH=$ORIGIN so the binaries find libggml*.so in ./bin.
-apt install -y git cmake build-essential libcurl4-openssl-dev patchelf
+# libssl-dev: OpenSSL headers so cpp-httplib builds parakeet-server with HTTPS.
+zp_apt_install git cmake build-essential libcurl4-openssl-dev libssl-dev patchelf
+
+# parakeet.cpp's CMakeLists.txt requires CMake >= 3.18.
+zp_ensure_cmake_min "3.18"
 
 WORKDIR=$(pwd)
 BIN_DIR="$(zp_bin_dir "$WORKDIR")"
@@ -30,17 +34,17 @@ BUILD_ROOT=$(mktemp -d)
 trap 'rm -rf "${BUILD_ROOT}"' EXIT
 REPO_DIR="${BUILD_ROOT}/parakeet.cpp"
 
-# --- Clone (recursive: pulls in third_party/ggml) ---
+# --- Clone (recursive: pulls in third_party/ggml; shallow when possible) ---
 echo "📦 Cloning parakeet.cpp into temp dir..."
-git clone --recursive https://github.com/rzafiamy/parakeet.cpp.git "$REPO_DIR"
+zp_clone "$UPSTREAM_URL" "$BRANCH_OR_TAG" "$REPO_DIR" --recursive
 
 cd "$REPO_DIR"
-git checkout "${BRANCH_OR_TAG}"
-# Make sure ggml (and any other) submodules match the checked-out revision
-git submodule update --init --recursive
 
 # --- Build ---
 echo "⚙️ Configuring build..."
+zp_enable_ccache
+CMAKE_EXTRA=()
+[[ -n "$ZP_CUDA_ARCHS" ]] && CMAKE_EXTRA+=(-DCMAKE_CUDA_ARCHITECTURES="${ZP_CUDA_ARCHS}")
 # parakeet links ggml as shared libs (libggml*.so). We install those into ./bin
 # next to the binaries, so bake an $ORIGIN RPATH: the loader then finds them in
 # the executable's own directory instead of the (deleted) temp build path.
@@ -49,10 +53,11 @@ cmake -B build \
     -DPARAKEET_GGML_CUDA=ON \
     -DPARAKEET_BUILD_CLI=ON \
     -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
-    -DCMAKE_INSTALL_RPATH='$ORIGIN'
+    -DCMAKE_INSTALL_RPATH='$ORIGIN' \
+    "${CMAKE_EXTRA[@]}"
 
 echo "🚀 Compiling..."
-cmake --build build --config Release -j 16
+cmake --build build --config Release -j "$(nproc)"
 
 # --- Install into ./bin ---
 echo "📦 Copying binaries into ${BIN_DIR}..."
@@ -94,6 +99,9 @@ else
     echo "⚠️ patchelf not found — install it (apt install patchelf) if parakeet-server"
     echo "   fails at runtime with 'libggml*.so: cannot open shared object file'."
 fi
+
+# --- Provenance ---
+zp_write_build_info "parakeet.cpp" "$UPSTREAM_URL" "$BRANCH_OR_TAG" "$REPO_DIR" "$BIN_DIR"
 
 # --- Summary ---
 echo "✅ Build complete! Binaries installed to:"

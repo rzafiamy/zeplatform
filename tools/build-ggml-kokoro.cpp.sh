@@ -18,13 +18,28 @@ ZP_OS="linux"
 ZP_BACKEND="${ZP_BACKEND:-cpu}"
 
 BRANCH_OR_TAG="${1:-v0.1.0}"
+UPSTREAM_URL="https://github.com/rzafiamy/kokoro.cpp"
 
 echo "🗣️  Building kokoro.cpp for branch/tag: ${BRANCH_OR_TAG}"
 
 # --- Setup & dependencies ---
-apt update -y
 # kokoro.cpp needs a C++20 toolchain + CMake; FetchContent pulls the rest.
-apt install -y git cmake build-essential
+# libssl-dev: OpenSSL headers so cpp-httplib builds kokoro-server with HTTPS.
+zp_apt_install git cmake build-essential libssl-dev
+
+# kokoro.cpp's CMakeLists.txt requires CMake >= 3.28.
+zp_ensure_cmake_min "3.28"
+
+# kokoro.cpp's headers declare std::string variables inside constexpr
+# functions — allowed since C++23 (P2242), which GCC accepts from GCC 12 on
+# even in -std=c++20 mode. Ubuntu 22.04's default GCC 11 hard-errors on it
+# ("variable of non-literal type in constexpr function"), so build with
+# gcc-12 there.
+if [[ "$(gcc -dumpversion | cut -d. -f1)" -lt 12 ]]; then
+    zp_apt_install gcc-12 g++-12
+    export CC=gcc-12 CXX=g++-12
+    zp_log "Default GCC $(gcc -dumpversion) is too old for kokoro.cpp; using g++-12."
+fi
 
 WORKDIR=$(pwd)
 BIN_DIR="$(zp_bin_dir "$WORKDIR")"
@@ -34,15 +49,15 @@ BUILD_ROOT=$(mktemp -d)
 trap 'rm -rf "${BUILD_ROOT}"' EXIT
 REPO_DIR="${BUILD_ROOT}/kokoro.cpp"
 
-# --- Clone ---
+# --- Clone (shallow when the ref is a branch/tag) ---
 echo "📦 Cloning kokoro.cpp into temp dir..."
-git clone https://github.com/rzafiamy/kokoro.cpp "$REPO_DIR"
+zp_clone "$UPSTREAM_URL" "$BRANCH_OR_TAG" "$REPO_DIR"
 
 cd "$REPO_DIR"
-git checkout "${BRANCH_OR_TAG}"
 
 # --- Build ---
 echo "⚙️  Configuring build..."
+zp_enable_ccache
 cmake -B build \
     -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_CLI=ON \
@@ -57,6 +72,9 @@ mkdir -p "$BIN_DIR"
 # kokoro.cpp writes its executables into <repo>/bin via RUNTIME_OUTPUT_DIRECTORY.
 cp "${REPO_DIR}/bin/kokoro-server" "$BIN_DIR/" || echo "⚠️ kokoro-server not found!"
 cp "${REPO_DIR}/bin/kokoro-cli"    "$BIN_DIR/" || echo "⚠️ kokoro-cli not found!"
+
+# --- Provenance ---
+zp_write_build_info "kokoro.cpp" "$UPSTREAM_URL" "$BRANCH_OR_TAG" "$REPO_DIR" "$BIN_DIR"
 
 # --- Summary ---
 echo "✅ Build complete! Binaries installed to:"
