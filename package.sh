@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # package.sh — bundle built binaries from bin/ into versioned tarballs under
-# release/, which is tracked in git (bin/ is not — see .gitignore).
+# release/ (gitignored, like bin/ — tarballs are published to Google Drive).
 #
 # Usage:
 #   ./package.sh                 # package every tool found under bin/

@@ -167,7 +167,7 @@ for i, r in enumerate(rows):
 PY
     fi
     echo
-    echo "${B}Release packages${R} ${D}(release/, tracked in git)${R}"
+    echo "${B}Release packages${R} ${D}(release/, gitignored — publish to Google Drive)${R}"
     local tarballs=(release/*.tar.gz)
     if [[ ${#tarballs[@]} -eq 0 ]]; then
         warn "None. Run: zepl package"

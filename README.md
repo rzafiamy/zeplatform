@@ -36,7 +36,7 @@ zeplatform/
 │   └── linux/
 │       ├── ubuntu22.04/{cuda,cpu}/
 │       └── ubuntu24.04/{cuda,cpu}/
-└── release/                      # versioned tarballs + SHA256SUMS (tracked)
+└── release/                      # versioned tarballs + SHA256SUMS (gitignored, shipped via Google Drive)
 ```
 
 ## Tools built
@@ -160,7 +160,8 @@ zeplatform revisions that produced it.
 ## Packaging releases
 
 `bin/` is gitignored (raw, rebuildable, huge). To ship binaries, bundle them
-into versioned tarballs under `release/`, which **is** tracked in git:
+into versioned tarballs under `release/` (also gitignored — upload the
+tarballs to Google Drive to publish them):
 
 ```bash
 ./package.sh                 # package every tool found under bin/
