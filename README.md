@@ -18,6 +18,7 @@ TTS) that ship inside the zallama app on Windows, Linux, and macOS.
 
 ```
 zeplatform/
+├── zepl                          # ⭐ friendly CLI: zepl build / package / list / shell / clean
 ├── build.sh                      # single entry point: ./build.sh <tool> [branch]
 ├── build-matrix.sh               # build every tool across all Ubuntu bases
 ├── package.sh                    # bundle bin/ artifacts into release/ tarballs
@@ -45,6 +46,26 @@ zeplatform/
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) | LLM inference | CUDA | ggml-org/llama.cpp |
 | [parakeet.cpp](https://github.com/rzafiamy/parakeet.cpp) | Speech-to-text (ASR) | CUDA | rzafiamy/parakeet.cpp |
 | [kokoro.cpp](https://github.com/rzafiamy/kokoro.cpp) | Text-to-speech (TTS) | CPU (statically linked ONNX Runtime) | rzafiamy/kokoro.cpp |
+
+## Quick start — the `zepl` CLI
+
+`zepl` wraps the whole pipeline (Docker images, compose services, env flags,
+packaging) behind one command, with auto-`sudo` for docker when needed:
+
+```bash
+./zepl build                        # every tool × every distro
+./zepl build llama                  # one tool, all distros
+./zepl build llama -d ubuntu22.04   # one tool, one distro
+./zepl build llama -r b9873 -a 86   # pinned upstream ref, RTX 30xx archs only
+./zepl package                      # bundle bin/ into release/ tarballs
+./zepl list                         # what's built (versions, commits, backends)
+./zepl shell ubuntu24.04            # poke around inside a build container
+./zepl clean cache                  # reset the ccache volume
+```
+
+Add `-n`/`--dry-run` to any `build` to preview the exact commands. Run
+`./zepl help` for the full reference. The sections below document the
+underlying scripts `zepl` drives, which remain usable directly.
 
 ## Quick start (bare metal)
 
